@@ -1,0 +1,25 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Local SQLite database & runtime artifacts
+charlie_ai.db
+*.db-journal
+*.sqlite3
+
+# Downloaded model weights & temp uploads
+*.pt
+*.onnx
+*.bin
+
+# OS & IDE files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+.env
