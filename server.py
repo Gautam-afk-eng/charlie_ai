@@ -685,7 +685,9 @@ class CharlieHandler(SimpleHTTPRequestHandler):
                 role=role,
                 difficulty=body.get("difficulty") or "Adaptive",
                 interview_focus=body.get("interviewFocus") or "resume_jd",
-                max_questions=int(body.get("maxQuestions") or 6),
+                max_questions=int(body.get("maxQuestions") or 0),
+                questions_per_round=int(body.get("questionsPerRound") or 2),
+                warmup_count=int(body.get("warmupCount") or 3),
                 max_recovery_attempts=int(body.get("maxRecoveryAttempts") or 4),
                 silence_threshold_ms=int(body.get("silenceThresholdMs") or 2000),
                 monitoring_consent=bool(body.get("monitoringConsent", True)),
@@ -1236,8 +1238,17 @@ class CharlieHandler(SimpleHTTPRequestHandler):
             self.wfile.write(msg)
 
 
+def _startup_warmup():
+    try:
+        from ollama_client import ollama_client
+        ollama_client.warm_up()
+    except Exception:
+        pass
+
+
 def main():
     init_db()
+    threading.Thread(target=_startup_warmup, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), CharlieHandler)
     print(f"CHARLIE AI Interview Coach + SQLite DB running at http://127.0.0.1:{PORT}")
     print(f"Database: {DB_PATH}")

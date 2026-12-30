@@ -30,7 +30,9 @@ class QuestionContext:
     topic: str
     skill_target: str
     difficulty: str
-    question_type: str = "technical"  # warmup | technical | project | scenario | behavioral
+    question_type: str = "technical"  # warmup | aptitude | technical | project | scenario | behavioral | hr_panel
+    round_number: int = 1
+    round_label: str = "Round 1 · Aptitude & Soft Skills"
     attempt_count: int = 0
     recovery_step: int = 0  # 0=none, 1=rephrase, 2=hint, 3=foundational, 4=scenario, 5=reassess_original
     hints_given: List[str] = field(default_factory=list)
@@ -51,6 +53,9 @@ class AdaptiveSession:
     difficulty: str = "Adaptive"
     interview_focus: str = "resume_jd"  # resume_jd | resume | role
     max_questions: int = 6
+    questions_per_round: int = 2
+    warmup_turns_target: int = 3
+    current_round: int = 0  # 0=Warm-Up, 1=Aptitude & Soft Skills, 2=Technical, 3=HR & Final Panel
     max_recovery_attempts: int = 4
     silence_threshold_ms: int = 2000
     monitoring_consent: bool = False
@@ -62,6 +67,7 @@ class AdaptiveSession:
     match_data: Dict[str, Any] = field(default_factory=dict)
     portfolio_data: Dict[str, Any] = field(default_factory=dict)
     greeting_turns: int = 0
+    warmup_prompts: List[str] = field(default_factory=list)
     current_question: Optional[QuestionContext] = None
     completed_questions: List[QuestionContext] = field(default_factory=list)
     conversation_log: List[Dict[str, Any]] = field(default_factory=list)

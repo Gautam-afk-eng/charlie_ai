@@ -129,7 +129,9 @@ Return ONLY valid JSON:
         last_ev = last_ans.get("evaluation") or {}
         transcripts_out.append({
             "questionId": q.question_id,
-            "round": f"{q.question_type.title()} · {q.topic}",
+            "round": f"{q.round_label} · {q.topic}",
+            "roundNumber": q.round_number,
+            "roundLabel": q.round_label,
             "charlieQuestion": q.original_question,
             "followUps": q.follow_ups,
             "hintsProvided": q.hints_given,
@@ -143,6 +145,8 @@ Return ONLY valid JSON:
         })
         question_progression.append({
             "questionId": q.question_id,
+            "roundNumber": q.round_number,
+            "roundLabel": q.round_label,
             "topic": q.topic,
             "skillTarget": q.skill_target,
             "difficulty": q.difficulty,
@@ -159,7 +163,9 @@ Return ONLY valid JSON:
     if not transcripts_out and warmup_candidate_turns:
         transcripts_out.append({
             "questionId": "warmup",
-            "round": "Warm-up Check-In",
+            "round": "Warm-Up · Conversational Icebreaker",
+            "roundNumber": 0,
+            "roundLabel": "Warm-Up",
             "charlieQuestion": "Welcome check-in",
             "followUps": [],
             "hintsProvided": [],

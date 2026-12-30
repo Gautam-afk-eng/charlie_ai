@@ -2,14 +2,44 @@
 (function () {
   'use strict';
 
-  const ROLE_PRESETS = [
-    'AI / ML Engineer',
-    'Software Developer',
-    'Frontend / Full-Stack',
-    'Technical',
-    'HR & Behavioral',
-    'Data / Analytics',
+  const ROLE_GROUPS = [
+    {
+      label: 'Software & AI',
+      roles: [
+        'AI / ML Engineer',
+        'Software Developer / Backend Engineer',
+        'Data Analyst / Data Scientist',
+      ],
+    },
+    {
+      label: 'Cybersecurity',
+      roles: [
+        'Cybersecurity Analyst (SOC / Blue Team)',
+        'Ethical Hacker / Penetration Tester (Red Team)',
+        'Network & Cloud Security Engineer',
+      ],
+    },
+    {
+      label: 'Electronics & Hardware',
+      roles: [
+        'Electronics & Communication Engineer (ECE)',
+        'Embedded Systems Engineer',
+        'VLSI / Digital Design Engineer',
+        'Hardware Engineer / PCB Design',
+        'IoT Engineer',
+      ],
+    },
   ];
+  const ROLE_PRESETS = ROLE_GROUPS.flatMap(g => g.roles);
+
+  function renderRoleOptgroups(selectedRole) {
+    return ROLE_GROUPS.map(
+      g =>
+        `<optgroup label="${escHtml(g.label)}">${g.roles
+          .map(rp => `<option value="${escHtml(rp)}" ${selectedRole === rp ? 'selected' : ''}>${escHtml(rp)}</option>`)
+          .join('')}</optgroup>`
+    ).join('');
+  }
 
   function computeGradeInfo(score) {
     const s = Number(score || 0);
@@ -46,6 +76,12 @@
       difficulty: 'Adaptive',
       interviewFocus: 'resume_jd',
       maxQuestions: 6,
+      questionsPerRound: 2,
+      warmupCount: 3,
+      currentRound: 0,
+      roundLabel: 'Warm-Up',
+      warmupStep: 0,
+      warmupTotal: 3,
       maxRecoveryAttempts: 4,
       silenceThresholdMs: 2000,
       autoSubmitOnSilence: true,
@@ -627,7 +663,7 @@
           <div>
             <label class="v3-sec-title" style="font-size:11px">ROLE PRESET</label>
             <select id="resRoleSel">
-              ${ROLE_PRESETS.map(rp => `<option value="${escHtml(rp)}" ${v3.live.role === rp ? 'selected' : ''}>${escHtml(rp)}</option>`).join('')}
+              ${renderRoleOptgroups(v3.live.role)}
               ${v3.jdData?.jobTitle && !ROLE_PRESETS.includes(v3.jdData.jobTitle) ? `<option value="${escHtml(v3.jdData.jobTitle)}">From JD: ${escHtml(v3.jdData.jobTitle)}</option>` : ''}
             </select>
           </div>
@@ -1199,8 +1235,8 @@
               <div>
                 <label class="v3-sec-title" style="font-size:11px">TARGET ROLE PRESET</label>
                 <select id="ivRoleSel">
-                  ${ROLE_PRESETS.map(rp => `<option value="${escHtml(rp)}" ${defaultRole === rp ? 'selected' : ''}>${escHtml(rp)}</option>`).join('')}
-                  <option value="__custom__" ${!isPreset ? 'selected' : ''}>Custom / From JD${jdTitle ? ' (' + escHtml(jdTitle) + ')' : ''}</option>
+                  ${renderRoleOptgroups(defaultRole)}
+                  <option value="__custom__" ${!isPreset ? 'selected' : ''}>Custom Role / From JD${jdTitle ? ' (' + escHtml(jdTitle) + ')' : ''}</option>
                 </select>
               </div>
               <div>
@@ -1224,15 +1260,15 @@
                 </select>
               </div>
               <div>
-                <label class="v3-sec-title" style="font-size:11px">QUESTIONS</label>
+                <label class="v3-sec-title" style="font-size:11px">3-ROUND LENGTH</label>
                 <select id="ivQCount">
-                  ${[4, 5, 6, 8, 10].map(n => `<option value="${n}" ${v3.live.maxQuestions === n ? 'selected' : ''}>${n} Questions</option>`).join('')}
+                  ${[1, 2, 3].map(n => `<option value="${n}" ${(v3.live.questionsPerRound || 2) === n ? 'selected' : ''}>${n} / round (${n * 3} total)</option>`).join('')}
                 </select>
               </div>
               <div>
-                <label class="v3-sec-title" style="font-size:11px">MAX RECOVERY STEPS</label>
+                <label class="v3-sec-title" style="font-size:11px">WARM-UP &amp; RECOVERY</label>
                 <select id="ivRecCount">
-                  ${[2, 3, 4, 5].map(n => `<option value="${n}" ${v3.live.maxRecoveryAttempts === n ? 'selected' : ''}>${n} Attempts</option>`).join('')}
+                  ${[2, 3, 4, 5].map(n => `<option value="${n}" ${v3.live.maxRecoveryAttempts === n ? 'selected' : ''}>${n} Recovery Steps</option>`).join('')}
                 </select>
               </div>
             </div>
@@ -1328,7 +1364,9 @@
       v3.live.role = selRole === '__custom__' ? (byId('ivRoleInp').value.trim() || 'AI / ML Engineer') : selRole;
       v3.live.interviewFocus = byId('ivFocusSel').value || 'resume_jd';
       v3.live.difficulty = byId('ivDiffSel').value;
-      v3.live.maxQuestions = +byId('ivQCount').value;
+      v3.live.questionsPerRound = Math.max(1, Math.min(4, +byId('ivQCount').value || 2));
+      v3.live.maxQuestions = v3.live.questionsPerRound * 3;
+      v3.live.warmupCount = 3;
       v3.live.maxRecoveryAttempts = +byId('ivRecCount').value;
       v3.live.autoSubmitOnSilence = true;
       v3.live.allowPrimaryLaptop = byId('ivAllowLaptop').checked;
@@ -1362,9 +1400,10 @@
         <!-- LEFT PANEL: Charlie Avatar, Conversation, Question, Hints, Stage -->
         <section class="panel v3-card" style="display:flex;flex-direction:column;gap:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <div style="display:flex;align-items:center;gap:8px" id="v3StageWrap">
-              <span class="v3-pill blue" id="v3StagePill">STAGE: ${escHtml(L.state)}</span>
-              ${cq ? `<span class="v3-pill on">Q ${L.questionIndex}/${L.maxQuestions} · ${escHtml(cq.difficulty)}</span>` : `<span class="v3-pill">WARM-UP</span>`}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap" id="v3StageWrap">
+              <span class="v3-pill blue" id="v3RoundBadge">${escHtml(L.roundLabel || 'Warm-Up')}</span>
+              <span class="v3-pill" id="v3StagePill">${escHtml(L.state)}</span>
+              ${cq ? `<span class="v3-pill on">Q ${L.questionIndex}/${L.maxQuestions} · ${escHtml(cq.difficulty)}</span>` : `<span class="v3-pill">Icebreaker ${L.warmupStep || 1}/${L.warmupTotal || 3}</span>`}
               ${cq && cq.recoveryStep > 0 ? `<span class="v3-pill warn">Recovery ${cq.recoveryStep}/${cq.maxRecoveryAttempts}</span>` : ''}
             </div>
             <span style="font:12px var(--mono);color:var(--a2)" id="v3LiveClock">⏱ 00:00</span>
@@ -1486,7 +1525,16 @@
 
     byId('v3SpkMuteBtn').onclick = () => {
       L.charlieMuted = !L.charlieMuted;
-      if (L.charlieMuted && window.speechSynthesis) speechSynthesis.cancel();
+      if (L.charlieMuted) {
+        if (L.ttsKeepAlive) {
+          clearInterval(L.ttsKeepAlive);
+          L.ttsKeepAlive = null;
+        }
+        if (typeof window.stopCharlieTts === 'function') window.stopCharlieTts();
+        else if (window.speechSynthesis) speechSynthesis.cancel();
+        L.charlieSpeaking = false;
+        updateStatusPillsOnly();
+      }
       byId('v3SpkMuteBtn').textContent = L.charlieMuted ? '🔇 Voice Off' : '🔊 Voice On';
     };
     byId('v3MicMuteBtn').onclick = () => {
@@ -1572,8 +1620,9 @@
       return;
     }
     stageWrap.innerHTML = `
-      <span class="v3-pill blue" id="v3StagePill">STAGE: ${escHtml(L.state)}</span>
-      ${cq ? `<span class="v3-pill on">Q ${L.questionIndex}/${L.maxQuestions} · ${escHtml(cq.difficulty)}</span>` : `<span class="v3-pill">WARM-UP</span>`}
+      <span class="v3-pill blue" id="v3RoundBadge">${escHtml(L.roundLabel || cq?.roundLabel || 'Warm-Up')}</span>
+      <span class="v3-pill" id="v3StagePill">${escHtml(L.state)}</span>
+      ${cq ? `<span class="v3-pill on">Q ${L.questionIndex}/${L.maxQuestions} · ${escHtml(cq.difficulty)}</span>` : `<span class="v3-pill">Icebreaker ${L.warmupStep || 1}/${L.warmupTotal || 3}</span>`}
       ${cq && cq.recoveryStep > 0 ? `<span class="v3-pill warn">Recovery ${cq.recoveryStep}/${cq.maxRecoveryAttempts}</span>` : ''}
     `;
     const ph = byId('v3PromptHeader');
@@ -1657,7 +1706,8 @@
       clearInterval(L.ttsKeepAlive);
       L.ttsKeepAlive = null;
     }
-    if (window.speechSynthesis) speechSynthesis.cancel();
+    if (typeof window.stopCharlieTts === 'function') window.stopCharlieTts();
+    else if (window.speechSynthesis) speechSynthesis.cancel();
     L.charlieSpeaking = false;
     L.bargeInFrames = 0;
     L.speechActive = true;
@@ -1668,6 +1718,7 @@
   }
 
   async function startLiveAdaptiveSession() {
+    if (typeof window.warmupTtsEngine === 'function') window.warmupTtsEngine();
     const L = v3.live;
     L.active = true;
     L.sessionId = 'int_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -1705,6 +1756,8 @@
         difficulty: L.difficulty,
         interviewFocus: L.interviewFocus,
         maxQuestions: L.maxQuestions,
+        questionsPerRound: L.questionsPerRound,
+        warmupCount: L.warmupCount,
         maxRecoveryAttempts: L.maxRecoveryAttempts,
         silenceThresholdMs: L.silenceThresholdMs,
         monitoringConsent: L.monitoringConsent,
@@ -1727,6 +1780,10 @@
     }
 
     L.state = startRes.state;
+    L.currentRound = startRes.currentRound ?? 0;
+    L.roundLabel = startRes.roundLabel || 'Warm-Up';
+    L.warmupStep = startRes.warmupStep || 1;
+    L.warmupTotal = startRes.warmupTotal || L.warmupCount || 3;
     L.questionIndex = startRes.questionIndex || 0;
     L.currentQuestion = startRes.currentQuestion || null;
     L.charlieMessage = startRes.charlieMessage || '';
@@ -1952,7 +2009,8 @@
   async function submitLiveTurn(action) {
     const L = v3.live;
     if (!L.active || L.aiThinking || L.evaluating) return;
-    if (window.speechSynthesis) speechSynthesis.cancel();
+    if (typeof window.stopCharlieTts === 'function') window.stopCharlieTts();
+    else if (window.speechSynthesis) speechSynthesis.cancel();
     L.charlieSpeaking = false;
 
     const tTurnStart = performance.now();
@@ -2054,6 +2112,10 @@
     setTranscriptDisplay('');
 
     L.state = turnRes.state;
+    L.currentRound = turnRes.currentRound ?? L.currentRound;
+    L.roundLabel = turnRes.roundLabel || L.roundLabel;
+    L.warmupStep = turnRes.warmupStep ?? L.warmupStep;
+    L.warmupTotal = turnRes.warmupTotal ?? L.warmupTotal;
     L.questionIndex = turnRes.questionIndex ?? L.questionIndex;
     L.currentQuestion = turnRes.currentQuestion || null;
     L.lastEvaluation = turnRes.lastEvaluation || L.lastEvaluation;
@@ -2690,6 +2752,7 @@
   /* ---------------- INITIALIZATION & LIFECYCLE ---------------- */
   window.enterCharlieUserV3 = async function () {
     window.v3UserMode = true;
+    if (typeof window.warmupTtsEngine === 'function') window.warmupTtsEngine();
     $$('#uSidebar .nav[data-uview]').forEach(btn => {
       btn.onclick = () => {
         if (v3.live.active && btn.dataset.uview !== 'interview') {

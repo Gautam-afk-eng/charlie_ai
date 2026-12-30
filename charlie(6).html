@@ -1838,10 +1838,64 @@ function recordContinuousAnswer(my,kw,questionContext='',skipLlamaRefine=true){
   });
 }
 
-/* ---------- VOICE MODULATION TTS (2 FEMALE, 2 MALE) ---------- */
+/* ---------- VOICE MODULATION TTS (2 FEMALE, 2 MALE · PRE-WARMED & SENTENCE-CHUNKED) ---------- */
+let _ttsVoicesCache=[];
+let _ttsVoiceByKey={};
+let _ttsPlaySeq=0;
+let _ttsPrimed=false;
+
+function refreshTtsVoices(){
+  if(!window.speechSynthesis)return [];
+  _ttsVoicesCache=speechSynthesis.getVoices()||[];
+  _ttsVoiceByKey={};
+  return _ttsVoicesCache;
+}
+
+function warmupTtsEngine(){
+  if(!window.speechSynthesis)return;
+  refreshTtsVoices();
+  if(_ttsPrimed)return;
+  _ttsPrimed=true;
+  try{
+    const prime=new SpeechSynthesisUtterance(' ');
+    prime.volume=0;
+    prime.rate=1.2;
+    speechSynthesis.speak(prime);
+  }catch(_){}
+}
+window.warmupTtsEngine=warmupTtsEngine;
+
+function stopCharlieTts(){
+  _ttsPlaySeq++;
+  if(window.speechSynthesis){
+    try{speechSynthesis.cancel();}catch(_){}
+  }
+}
+window.stopCharlieTts=stopCharlieTts;
+
+function splitIntoSpokenChunks(text){
+  const clean=String(text||'').replace(/\s+/g,' ').trim();
+  if(!clean)return [];
+  const rawParts=clean.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const chunks=[];
+  for(const part of rawParts){
+    if(part.length<=165){chunks.push(part);continue;}
+    const sub=part.split(/(?<=[,;:])\s+/).filter(Boolean);
+    let cur='';
+    for(const s of sub){
+      if((cur+' '+s).trim().length>165&&cur){chunks.push(cur.trim());cur=s;}
+      else cur=(cur?cur+' ':'')+s;
+    }
+    if(cur.trim())chunks.push(cur.trim());
+  }
+  return chunks;
+}
+
 function pickModulatedVoice(mod){
   if(!window.speechSynthesis)return null;
-  const voices=speechSynthesis.getVoices()||[];
+  const key=`${mod.gender}_${mod.voiceIdx}`;
+  if(_ttsVoiceByKey[key])return _ttsVoiceByKey[key];
+  const voices=_ttsVoicesCache.length?_ttsVoicesCache:refreshTtsVoices();
   const enVoices=voices.filter(v=>v.lang.toLowerCase().startsWith('en'));
   const pool=enVoices.length?enVoices:voices;
   if(!pool.length)return null;
@@ -1852,30 +1906,48 @@ function pickModulatedVoice(mod){
   const isFem=v=>femaleHints.some(h=>v.name.toLowerCase().includes(h));
   const isMale=v=>maleHints.some(h=>v.name.toLowerCase().includes(h));
 
+  let picked=pool[mod.voiceIdx % pool.length];
   if(mod.gender==='Female'){
     const fList=pool.filter(isFem);
-    if(fList.length)return fList[mod.voiceIdx % fList.length];
+    if(fList.length)picked=fList[mod.voiceIdx % fList.length];
   }else{
     const mList=pool.filter(isMale);
-    if(mList.length)return mList[mod.voiceIdx % mList.length];
+    if(mList.length)picked=mList[mod.voiceIdx % mList.length];
   }
-  return pool[mod.voiceIdx % pool.length];
+  _ttsVoiceByKey[key]=picked;
+  return picked;
 }
 
 function speakWithModulation(text,mod=curMod,onDone=null){
   if(charlieMuted||!window.speechSynthesis){if(onDone)onDone();return;}
+  const chunks=splitIntoSpokenChunks(text);
+  if(!chunks.length){if(onDone)onDone();return;}
+  const seq=++_ttsPlaySeq;
   try{
     speechSynthesis.cancel();
     if(speechSynthesis.paused)speechSynthesis.resume();
-    const u=new SpeechSynthesisUtterance(text);
-    u.lang='en-US';
-    u.rate=mod.rate;
-    u.pitch=mod.pitch;
-    const v=pickModulatedVoice(mod);
-    if(v)u.voice=v;
-    u.onend=()=>{if(onDone)onDone();};
-    u.onerror=()=>{if(onDone)onDone();};
-    speechSynthesis.speak(u);
+    const voice=pickModulatedVoice(mod);
+    let idx=0;
+    const speakNext=()=>{
+      if(seq!==_ttsPlaySeq||charlieMuted){return;}
+      if(idx>=chunks.length){if(onDone)onDone();return;}
+      const u=new SpeechSynthesisUtterance(chunks[idx++]);
+      u.lang='en-US';
+      u.rate=mod.rate;
+      u.pitch=mod.pitch;
+      if(voice)u.voice=voice;
+      u.onend=()=>{
+        if(seq!==_ttsPlaySeq)return;
+        if(idx<chunks.length)speakNext();
+        else if(onDone)onDone();
+      };
+      u.onerror=()=>{
+        if(seq!==_ttsPlaySeq)return;
+        if(onDone)onDone();
+      };
+      speechSynthesis.speak(u);
+    };
+    speakNext();
   }catch(_){
     if(onDone)onDone();
   }
@@ -3366,7 +3438,7 @@ $$('.nav[data-m]').forEach(b=>b.onclick=()=>{
     :`<h3 style="font-size:22px;margin:0 0 10px">Interview History</h3>${list.length?list.map(h=>`<div style="padding:8px 0;border-bottom:1px solid var(--b)"><b>${escHtml(h.role)}</b> · ${h.overallScore??0}/100 (${escHtml(h.status||'Completed')})<br><small style="color:var(--m)">${fmtDateTime(h.startedAt)} · Tech ${h.rounds?.technical??'-'} | Non-Tech ${h.rounds?.nonTechnical??'-'} | Num ${h.rounds?.numerical??'-'} | Code ${h.rounds?.coding??'-'} · ⏱ ${formatDuration(h.durationSec||0)}</small></div>`).join(''):'<p style="color:var(--m)">No sessions yet. Finish an interview and it shows up here.</p>'}<button class="btn pri" style="margin-top:12px" onclick="closeM()">Close</button>`);
 });
 
-if(window.speechSynthesis)speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices();
+if(window.speechSynthesis){speechSynthesis.onvoiceschanged=refreshTtsVoices;refreshTtsVoices();}
 </script>
 <script src="/user_v3.js"></script>
 <script>

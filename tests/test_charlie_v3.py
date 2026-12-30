@@ -155,9 +155,19 @@ class CharlieV3Tests(unittest.TestCase):
                 portfolio_data={},
             )
             self.assertEqual(start["state"], "GREETING")
+            self.assertEqual(start["currentRound"], 0)
+            self.assertEqual(start["roundLabel"], "Warm-Up")
 
-            t1 = adaptive_interviewer.process_adaptive_turn(sid, action="answer", transcript="My day has been great, thanks!")
+            # Warm-up prompts stay unscored in GREETING before smoothly starting Round 1
+            w1 = adaptive_interviewer.process_adaptive_turn(sid, action="answer", transcript="Doing great today!")
+            self.assertEqual(w1["state"], "GREETING")
+            self.assertEqual(w1["currentRound"], 0)
+            w2 = adaptive_interviewer.process_adaptive_turn(sid, action="answer", transcript="It's been a productive day.")
+            self.assertEqual(w2["state"], "GREETING")
+            t1 = adaptive_interviewer.process_adaptive_turn(sid, action="answer", transcript="Yes, I am ready!")
             self.assertEqual(t1["state"], "MAIN_QUESTION")
+            self.assertEqual(t1["currentRound"], 1)
+            self.assertIn("Round 1", t1["roundLabel"])
 
             t3 = adaptive_interviewer.process_adaptive_turn(sid, action="answer", transcript="I am not sure")
             self.assertIn(t3["state"], ("FOLLOW_UP", "HINT", "SCENARIO"))
@@ -178,6 +188,72 @@ class CharlieV3Tests(unittest.TestCase):
             self.assertGreater(rep["overallScore"], 0)
             anomaly_engine.anomaly_engine.clear(sid)
             interview_state.session_store.delete(sid)
+
+    def test_multi_domain_roles_and_three_round_progression(self):
+        with (
+            patch.object(ollama_client.ollama_client, "generate_json", return_value=(None, 1)),
+            patch.object(ollama_client.ollama_client, "generate", return_value=(None, 1)),
+        ):
+            for role, expected_kw in (
+                ("Cybersecurity Analyst (SOC / Blue Team)", "SIEM"),
+                ("Embedded Systems Engineer", "Interrupt"),
+                ("VLSI / Digital Design Engineer", "Static Timing"),
+            ):
+                sid = f"role_test_{abs(hash(role))}"
+                adaptive_interviewer.start_adaptive_session(
+                    session_id=sid,
+                    user_id="usr_domain",
+                    candidate_name="Alex",
+                    candidate_email="alex@example.com",
+                    role=role,
+                    questions_per_round=1,
+                    warmup_count=2,
+                )
+                # Warm-up (2 prompts -> Round 1)
+                adaptive_interviewer.process_adaptive_turn(sid, action="answer", transcript="I'm doing good!")
+                r1 = adaptive_interviewer.process_adaptive_turn(sid, action="answer", transcript="Ready to begin.")
+                self.assertEqual(r1["currentRound"], 1)
+                self.assertIn("Round 1", r1["roundLabel"])
+
+                # Complete Round 1 -> Round 2 (Domain Technical)
+                r2 = adaptive_interviewer.process_adaptive_turn(
+                    sid,
+                    action="answer",
+                    transcript="I prioritize critical tasks based on impact and communicate trade-offs clearly with stakeholders.",
+                )
+                self.assertEqual(r2["currentRound"], 2)
+                self.assertIn("Round 2", r2["roundLabel"])
+                self.assertIn(expected_kw.lower(), r2["currentQuestion"]["originalQuestion"].lower())
+
+                # Round 2 well-answered -> triggers 1 Round 2 practical scenario follow-up, then advances to Round 3
+                r2_sc = adaptive_interviewer.process_adaptive_turn(
+                    sid,
+                    action="answer",
+                    transcript="Because I isolate logs, check timing/interrupt latency, verify thresholds, and test edge cases thoroughly.",
+                )
+                self.assertEqual(r2_sc["currentRound"], 2)
+                self.assertEqual(r2_sc["state"], "SCENARIO")
+
+                r3 = adaptive_interviewer.process_adaptive_turn(
+                    sid,
+                    action="answer",
+                    transcript="First I reproduce the fault under load, inspect telemetry and logs, apply a targeted fix, and verify regression tests.",
+                )
+                self.assertEqual(r3["currentRound"], 3)
+                self.assertIn("Round 3", r3["roundLabel"])
+                self.assertIn("questions for us", r3["currentQuestion"]["originalQuestion"].lower())
+
+                fin = adaptive_interviewer.process_adaptive_turn(
+                    sid, action="answer", transcript="What does the onboarding roadmap look like for the first 90 days?"
+                )
+                self.assertEqual(fin["state"], "COMPLETED")
+                sess = interview_state.session_store.get(sid)
+                rep = interview_report.build_final_interview_report(sess, ended_early=False, include_llm_summary=False)
+                self.assertEqual(len(rep["transcripts"]), 3)
+                self.assertIn("Round 1", rep["transcripts"][0]["round"])
+                self.assertIn("Round 2", rep["transcripts"][1]["round"])
+                self.assertIn("Round 3", rep["transcripts"][2]["round"])
+                interview_state.session_store.delete(sid)
 
     def test_vision_person_tracker_objects_and_per_call_laptop_flag(self):
         pt = person_tracker.PersonTracker(confirm_frames=2)
@@ -293,7 +369,11 @@ class CharlieV3Tests(unittest.TestCase):
 
                 st_t1, t1_raw = req("/api/adaptive/turn", method="POST", body={"sessionId": "http_sess_1", "action": "answer", "transcript": "Doing great today!"})
                 self.assertEqual(st_t1, 200)
-                self.assertEqual(json.loads(t1_raw)["state"], "MAIN_QUESTION")
+                self.assertEqual(json.loads(t1_raw)["state"], "GREETING")
+
+                st_t2, t2_raw = req("/api/adaptive/turn", method="POST", body={"sessionId": "http_sess_1", "action": "skip"})
+                self.assertEqual(st_t2, 200)
+                self.assertEqual(json.loads(t2_raw)["state"], "MAIN_QUESTION")
 
                 st_fin, fin_raw = req("/api/adaptive/finish", method="POST", body={"sessionId": "http_sess_1", "endedEarly": True, "durationSec": 12})
                 self.assertEqual(st_fin, 200)

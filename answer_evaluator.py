@@ -40,9 +40,14 @@ def _heuristic_evaluate(answer_text: str, ctx: QuestionContext, prior_score: int
 
     explicit_stuck = any(p in low for p in STRUGGLE_PHRASES)
     has_tech_signal = bool(re.search(
-        r"\b(because|therefore|latency|cache|index|model|train|validation|regulariz|overfit|memory|thread|async|token|embedding|retriev|vector|api|database|query|metric|precision|recall|error|exception|test|benchmark|complexity|trade-?off)\b",
+        r"\b(because|therefore|latency|cache|index|model|train|validation|regulariz|overfit|memory|thread|async|token|embedding|retriev|vector|api|database|query|metric|precision|recall|error|exception|tests?|debug(?:ging|ged)?|logs?|faults?|telemetry|regression|benchmark|complexity|trade-?offs?|siem|mitre|firewall|packet|exploit|owasp|iam|tls|encryption|uart|spi|i2c|can|rtos|mutex|deadlock|interrupt|isr|dma|verilog|timing|setup|hold|cdc|pcb|impedance|emi|mqtt|ble|adc|pwm|oscilloscope|firmware)\b",
         low,
     ))
+    has_soft_signal = ctx.question_type in ("aptitude", "behavioral", "hr_panel") and bool(re.search(
+        r"\b(prioritiz|deadline|stakeholder|communicat|team|collaborat|impact|align|resolv|plan|learn|owner|pressure|metric|root cause)",
+        low,
+    ))
+    has_signal = has_tech_signal or has_soft_signal
     topic_words = [w for w in re.findall(r"[a-z0-9]+", f"{ctx.topic} {ctx.skill_target}".lower()) if len(w) > 2]
     topic_hits = sum(1 for w in topic_words if w in low)
 
@@ -66,9 +71,9 @@ def _heuristic_evaluate(answer_text: str, ctx: QuestionContext, prior_score: int
             "tip": "Your audio wasn't clear — you can retry transcription or speak a bit closer to the mic.",
         }
 
-    struggle = explicit_stuck or wc < 12 or (not has_tech_signal and topic_hits == 0 and wc < 28)
+    struggle = explicit_stuck or wc < 12 or (not has_signal and topic_hits == 0 and wc < 28)
     base = 35 if explicit_stuck else (44 if wc < 14 else 62 + min(20, wc // 3))
-    if has_tech_signal:
+    if has_signal:
         base += 12
     if topic_hits > 0:
         base += min(10, topic_hits * 5)
@@ -83,7 +88,7 @@ def _heuristic_evaluate(answer_text: str, ctx: QuestionContext, prior_score: int
         "conceptualUnderstanding": _clamp(score - (10 if explicit_stuck else 0)),
         "explanationQuality": _clamp(score - (6 if wc < 16 else 0)),
         "depthOfKnowledge": _clamp(score - 4 if wc < 25 else score + 3),
-        "problemSolving": _clamp(score + (5 if has_tech_signal else -5)),
+        "problemSolving": _clamp(score + (5 if has_signal else -5)),
         "practicalApplication": _clamp(score + (4 if re.search(r"\b(project|production|real|example|built|deployed)\b", low) else -6)),
         "communication": _clamp(58 + min(24, wc // 2) - (12 if explicit_stuck else 0)),
         "overallTurnScore": score,

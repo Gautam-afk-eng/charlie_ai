@@ -108,6 +108,14 @@ class OllamaClient:
         parsed = _extract_json_object(text)
         return parsed, ms
 
+    def warm_up(self) -> bool:
+        """Send a tiny 1-token prompt so llama3.2 stays resident in memory."""
+        online, _ = self.resolve_model(force_refresh=True)
+        if not online:
+            return False
+        txt, _ = self.generate("hi", temperature=0.0, timeout=12.0, max_tokens=1)
+        return txt is not None
+
 
 def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
     try:
